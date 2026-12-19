@@ -15,7 +15,7 @@ async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: AndroidTVRemoteConfigEntry
 ) -> dict[str, Any]:
     """Return diagnostics for a config entry."""
-    api = entry.runtime_data
+    api = entry.runtime_data.api
     return async_redact_data(
         {
             "api_device_info": api.device_info,

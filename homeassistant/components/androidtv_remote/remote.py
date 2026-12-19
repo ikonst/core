@@ -49,14 +49,21 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the Android TV remote entity based on a config entry."""
-    api = config_entry.runtime_data
-    async_add_entities([AndroidTVRemoteEntity(api, config_entry)])
+    async_add_entities([AndroidTVRemoteEntity(config_entry)])
 
 
 class AndroidTVRemoteEntity(AndroidTVRemoteBaseEntity, RemoteEntity):
     """Android TV Remote Entity."""
 
     _attr_supported_features = RemoteEntityFeature.ACTIVITY
+
+    @property
+    @override
+    def is_on(self) -> bool | None:
+        """Return True if entity is on."""
+        if not self._api_available:
+            return False
+        return self._attr_is_on
 
     def _update_current_app(self, current_app: str) -> None:
         """Update current app info."""
@@ -94,8 +101,7 @@ class AndroidTVRemoteEntity(AndroidTVRemoteBaseEntity, RemoteEntity):
     @override
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the Android TV on."""
-        if not self.is_on:
-            self._send_key_command("POWER")
+        await self._async_turn_on()
         activity = kwargs.get(RemoteServiceArgument.ACTIVITY, "")
         if activity:
             activity = next(

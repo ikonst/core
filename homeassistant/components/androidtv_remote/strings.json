@@ -49,9 +49,20 @@
       }
     }
   },
+  "device_automation": {
+    "trigger_type": {
+      "androidtv_remote.turn_on": "Device is requested to turn on"
+    }
+  },
   "exceptions": {
     "connection_closed": {
       "message": "Connection to the Android TV device is closed"
+    },
+    "device_config_entry_not_loaded": {
+      "message": "The Android TV Remote integration for device {device_id} is not loaded"
+    },
+    "device_not_valid": {
+      "message": "Device {device_id} is not a valid Android TV Remote device"
     },
     "direction_prefix_with_hold_secs": {
       "message": "Command \"{command}\" combines a direction prefix with hold_secs; specify only one"
@@ -62,8 +73,14 @@
     "invalid_channel": {
       "message": "Channel must be numeric: {media_id}"
     },
+    "invalid_entity_id": {
+      "message": "Entity {entity_id} is not a valid Android TV Remote entity"
+    },
     "invalid_media_type": {
       "message": "Invalid media type: {media_type}"
+    },
+    "unhandled_trigger_type": {
+      "message": "Unhandled trigger type: {trigger_type}"
     }
   },
   "options": {
@@ -101,6 +118,22 @@
       "options": {
         "add_new": "Add new"
       }
+    }
+  },
+  "triggers": {
+    "turn_on": {
+      "description": "Triggers when one or more Android TV devices are requested to turn on.",
+      "fields": {
+        "device_id": {
+          "description": "The Android TV devices to listen to. At least one device or entity is required.",
+          "name": "Devices"
+        },
+        "entity_id": {
+          "description": "The Android TV entities to listen to. At least one device or entity is required.",
+          "name": "Entities"
+        }
+      },
+      "name": "Device turn on requested"
     }
   }
 }

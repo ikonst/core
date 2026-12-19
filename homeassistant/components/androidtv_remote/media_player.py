@@ -3,7 +3,7 @@
 import asyncio
 from typing import Any, override
 
-from androidtvremote2 import AndroidTVRemote, ConnectionClosed, VolumeInfo
+from androidtvremote2 import ConnectionClosed, VolumeInfo
 
 from homeassistant.components.media_player import (
     BrowseMedia,
@@ -31,8 +31,7 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the Android TV media player entity based on a config entry."""
-    api = config_entry.runtime_data
-    async_add_entities([AndroidTVRemoteMediaPlayerEntity(api, config_entry)])
+    async_add_entities([AndroidTVRemoteMediaPlayerEntity(config_entry)])
 
 
 class AndroidTVRemoteMediaPlayerEntity(AndroidTVRemoteBaseEntity, MediaPlayerEntity):
@@ -54,11 +53,9 @@ class AndroidTVRemoteMediaPlayerEntity(AndroidTVRemoteBaseEntity, MediaPlayerEnt
         | MediaPlayerEntityFeature.BROWSE_MEDIA
     )
 
-    def __init__(
-        self, api: AndroidTVRemote, config_entry: AndroidTVRemoteConfigEntry
-    ) -> None:
+    def __init__(self, config_entry: AndroidTVRemoteConfigEntry) -> None:
         """Initialize the entity."""
-        super().__init__(api, config_entry)
+        super().__init__(config_entry)
 
         # This task is needed to create a job that sends a key press
         # sequence that can be canceled if concurrency occurs
@@ -119,20 +116,19 @@ class AndroidTVRemoteMediaPlayerEntity(AndroidTVRemoteBaseEntity, MediaPlayerEnt
     @override
     def state(self) -> MediaPlayerState:
         """Return the state of the device."""
-        if self._attr_is_on:
+        if self._api_available and self._attr_is_on:
             return MediaPlayerState.ON
         return MediaPlayerState.OFF
 
     @override
     async def async_turn_on(self) -> None:
         """Turn the Android TV on."""
-        if not self._attr_is_on:
-            self._send_key_command("POWER")
+        await self._async_turn_on()
 
     @override
     async def async_turn_off(self) -> None:
         """Turn the Android TV off."""
-        if self._attr_is_on:
+        if self._api_available and self._attr_is_on:
             self._send_key_command("POWER")
 
     @override

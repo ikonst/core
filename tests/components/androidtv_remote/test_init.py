@@ -1,17 +1,19 @@
 """Tests for the Android TV Remote integration."""
 
 from collections.abc import Callable
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from androidtvremote2 import CannotConnect, InvalidAuth
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
+from homeassistant.components import automation
 from homeassistant.components.androidtv_remote.const import DOMAIN
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP, STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
+from homeassistant.setup import async_setup_component
 
 
 async def test_load_unload_config_entry(
@@ -244,3 +246,130 @@ async def test_disconnect_on_stop(
     await hass.async_block_till_done()
 
     assert mock_api.disconnect.call_count == 1
+
+
+async def test_offline_setup_reloads_on_turn_on_trigger_and_reconnects(
+    hass: HomeAssistant,
+    device_registry: dr.DeviceRegistry,
+    mock_config_entry: MockConfigEntry,
+    mock_api: MagicMock,
+) -> None:
+    """Test an offline entry in SETUP_RETRY loads once a turn_on trigger attaches and reconnects on turn_on."""
+    mock_api.async_connect = AsyncMock(side_effect=CannotConnect())
+    mock_api.device_info = None
+    mock_api.is_on = None
+    mock_api.current_app = None
+    mock_api.volume_info = None
+
+    mock_config_entry.add_to_hass(hass)
+    device = device_registry.async_get_or_create(
+        config_entry_id=mock_config_entry.entry_id,
+        identifiers={(DOMAIN, "1a:2b:3c:4d:5e:6f")},
+        name="My Android TV",
+    )
+
+    # Without a turn_on trigger, offline setup stays in SETUP_RETRY.
+    await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert mock_config_entry.state is ConfigEntryState.SETUP_RETRY
+
+    # Attaching a turn_on automation reloads the SETUP_RETRY entry offline.
+    assert await async_setup_component(
+        hass,
+        automation.DOMAIN,
+        {
+            automation.DOMAIN: [
+                {
+                    "trigger": {
+                        "platform": "device",
+                        "domain": DOMAIN,
+                        "device_id": device.id,
+                        "type": "androidtv_remote.turn_on",
+                    },
+                    "action": {"service": "test.automation"},
+                }
+            ]
+        },
+    )
+    await hass.async_block_till_done()
+
+    assert mock_config_entry.state is ConfigEntryState.LOADED
+    assert hass.states.is_state("media_player.my_android_tv", STATE_OFF)
+    assert hass.states.is_state("remote.my_android_tv", STATE_OFF)
+    assert mock_api.keep_reconnecting.call_count == 0
+
+    # TV wakes up after turn_on; retry_connect wakes the background task immediately.
+    def _connect_ok() -> None:
+        mock_api.device_info = {
+            "manufacturer": "TCL",
+            "model": "Smart TV Pro",
+        }
+        mock_api.is_on = True
+
+    mock_api.async_connect = AsyncMock(side_effect=_connect_ok)
+
+    with patch("homeassistant.components.androidtv_remote.INITIAL_RECONNECT_DELAY", 60):
+        await hass.services.async_call(
+            "media_player",
+            "turn_on",
+            {"entity_id": "media_player.my_android_tv"},
+            blocking=True,
+        )
+        await hass.async_block_till_done()
+
+    assert hass.states.is_state("media_player.my_android_tv", STATE_ON)
+    assert hass.states.is_state("remote.my_android_tv", STATE_ON)
+    assert mock_api.keep_reconnecting.call_count == 1
+    updated_device = device_registry.async_get(device.id)
+    assert updated_device is not None
+    assert updated_device.manufacturer == "TCL"
+    assert updated_device.model == "Smart TV Pro"
+
+
+async def test_offline_initial_connect_retries_and_reauth(
+    hass: HomeAssistant,
+    device_registry: dr.DeviceRegistry,
+    mock_config_entry: MockConfigEntry,
+    mock_api: MagicMock,
+) -> None:
+    """Test background initial connect retries on CannotConnect and triggers reauth on InvalidAuth."""
+    mock_api.async_connect = AsyncMock(
+        side_effect=[CannotConnect(), CannotConnect(), InvalidAuth()]
+    )
+    mock_api.device_info = None
+    mock_api.is_on = None
+    mock_api.current_app = None
+    mock_api.volume_info = None
+
+    mock_config_entry.add_to_hass(hass)
+    device = device_registry.async_get_or_create(
+        config_entry_id=mock_config_entry.entry_id,
+        identifiers={(DOMAIN, "1a:2b:3c:4d:5e:6f")},
+        name="My Android TV",
+    )
+
+    assert await async_setup_component(
+        hass,
+        automation.DOMAIN,
+        {
+            automation.DOMAIN: [
+                {
+                    "trigger": {
+                        "platform": "androidtv_remote.turn_on",
+                        "device_id": device.id,
+                    },
+                    "action": {"service": "test.automation"},
+                }
+            ]
+        },
+    )
+
+    with patch(
+        "homeassistant.components.androidtv_remote.INITIAL_RECONNECT_DELAY", 0.01
+    ):
+        await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert mock_config_entry.state is ConfigEntryState.LOADED
+    assert mock_api.async_connect.call_count == 3
+    assert any(mock_config_entry.async_get_active_flows(hass, {"reauth"}))

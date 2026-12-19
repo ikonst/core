@@ -1,0 +1,19 @@
+turn_on:
+  fields:
+    device_id:
+      required: false
+      selector:
+        device:
+          filter:
+            - integration: androidtv_remote
+          multiple: true
+    entity_id:
+      required: false
+      selector:
+        entity:
+          filter:
+            - domain: media_player
+              integration: androidtv_remote
+            - domain: remote
+              integration: androidtv_remote
+          multiple: true
